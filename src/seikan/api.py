@@ -174,6 +174,36 @@ def _ensure_volume_available(md: MarketData, thesis: Thesis, *, include_features
     _refuse(md, [{"code": "missing_volume", "message": message}], message)
 
 
+def _ensure_distinct_members(md: MarketData, thesis: Thesis) -> None:
+    """Refuse a basket two of whose members read ONE series — the same file bytes (its sha256) and
+    the same column: every cross-section would hold that member twice, the pooled panel count its
+    rows twice and ``member_share`` split its |return| mass between two names, a member weight no
+    node declares. A conjunction measures its targets side by side, so a series under two names
+    moves no read there. Bytes are all the load can compare: a copy edited by a byte is another
+    file, and what a name denotes stays the caller's knowledge. A hand-built ``MarketData`` (no
+    report, no bound columns) is its builder's own claim."""
+    if thesis.target_mode != "basket" or md.data_report is None or md.target_columns is None:
+        return
+    first: dict[tuple[str | None, str | None], str] = {}
+    twice: list[str] = []
+    # the load reports its targets first, in declaration order
+    for name, entry in zip(md.targets, md.data_report["files"], strict=False):
+        series = (entry["sha256"], md.target_columns.get(name))
+        if series in first:
+            twice.append(f"{name!r} and {first[series]!r} ({entry['path']})")
+        else:
+            first[series] = name
+    if twice:
+        message = (
+            "basket members read one series — the same file bytes and the same column: "
+            + "; ".join(twice)
+            + ". A member bound twice enters every cross-section twice, counts its rows twice in "
+            "the pooled panel and splits its |return| mass between two names; declare each "
+            "series once"
+        )
+        _refuse(md, [{"code": "duplicate_member", "message": message}], message)
+
+
 def run_event_study(thesis: Thesis, md: MarketData) -> EventStudyResult:
     """Run a thesis's forward-return event study and return its measured result.
 
@@ -185,7 +215,8 @@ def run_event_study(thesis: Thesis, md: MarketData) -> EventStudyResult:
     a load of THIS thesis's data declaration — ``ValueError`` otherwise: its feeds are aligned under
     the lags and window it was loaded with.
 
-    The measurement-side guards live HERE, each a ``DataError``: an index too short to close one
+    The measurement-side guards live HERE, each a ``DataError``: a basket holding one series under
+    two members refuses (:func:`_ensure_distinct_members`), an index too short to close one
     observation at the longest horizon refuses, as does a ``volume`` read against volume-less data
     (``params.features`` included). A barely-sufficient index is recorded as a join warning in the
     RESULT's ``data_report`` — a copy of ``md.data_report``, which describes the load alone and is
@@ -199,6 +230,7 @@ def run_event_study(thesis: Thesis, md: MarketData) -> EventStudyResult:
     observations, the summary and the ``data_report`` of everything that was read and checked.
     """
     _ensure_loaded_for(md, thesis)
+    _ensure_distinct_members(md, thesis)
     data_report = _sufficient_report(md, thesis)
     _ensure_volume_available(md, thesis, include_features=True)
     result = event_study(thesis, md)
@@ -213,8 +245,8 @@ def list_firings(thesis: Thesis, md: MarketData) -> FiringListing:
     horizon-runway requirement).
 
     ``md`` is the load :func:`run_event_study` takes, refused the same way when it answers another
-    data declaration; of the guards, the ``volume`` one alone applies, and it does not scan
-    ``params.features``, which the listing never builds.
+    data declaration; of the guards, the basket's distinct members and the ``volume`` one apply,
+    and the latter does not scan ``params.features``, which the listing never builds.
 
     The firing mask is ``vectorize.firing_mask``, built one combo of the swept entry axes at a time,
     so the listed firings are bit-identical to the bars the event study measures at. The measurement
@@ -235,6 +267,7 @@ def list_firings(thesis: Thesis, md: MarketData) -> FiringListing:
     (combo × target), named by :func:`_firing_mask_frame`.
     """
     _ensure_loaded_for(md, thesis)
+    _ensure_distinct_members(md, thesis)
     _ensure_volume_available(md, thesis, include_features=False)
     value_cols: dict[str, tuple[str, pd.DataFrame]] = {}  # node canonical JSON -> (label, values)
     mask_cols: list[tuple[dict[str, ParamValue], pd.DataFrame]] = []  # (combo, its firing mask)

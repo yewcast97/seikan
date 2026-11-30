@@ -850,9 +850,11 @@ def test_root_series_includes_eligibility_operands(tmp_path):
     n = 12
     idx = pd.date_range("2021-01-01", periods=n, freq="1D")
     files = {}
-    for t in ("a", "b", "c"):
+    for i, t in enumerate(("a", "b", "c")):
+        # each member its own series: a basket refuses one series under two members
         px = pd.DataFrame(
-            {"open": 100.0, "high": 101.0, "low": 99.0, "close": 100.0, "volume": 1.0}, index=idx
+            {"open": 100.0, "high": 101.0 + i, "low": 99.0, "close": 100.0 + i, "volume": 1.0},
+            index=idx,
         )
         px.index.name = "datetime"
         px.to_csv(tmp_path / f"{t}.csv")

@@ -609,6 +609,123 @@ def test_reordering_the_basket_cannot_mint_a_cross_sectional_mean(tmp_path, caps
         assert all(cell["by_target"][t]["n"] == 0 for t in order)
 
 
+def _doubled_member_fixture(tmp_path: Path) -> dict[str, Path]:
+    """A rising A, a flat B and a shared entry feed firing on ten bars six apart: a basket whose
+    whole |return| mass is A's, on 80 daily bars."""
+    n = 80
+    idx = pd.date_range("2020-01-01", periods=n, freq="1D")
+
+    def ohlc(path: Path, close: np.ndarray) -> Path:
+        opened = np.r_[close[0], close[:-1]]
+        df = pd.DataFrame(
+            {
+                "open": opened,
+                "high": np.maximum(opened, close),
+                "low": np.minimum(opened, close),
+                "close": close,
+                "volume": 1000.0,
+            },
+            index=idx,
+        )
+        df.index.name = "datetime"
+        df.to_csv(path)
+        return path
+
+    sig = np.ones(n)
+    sig[5:65:6] = 0.0
+    feed = pd.DataFrame({"sig": sig}, index=idx)
+    feed.index.name = "datetime"
+    feed.to_csv(tmp_path / "sig.csv")
+    rising = 100.0 * 1.01 ** np.arange(n)
+    return {
+        "A": ohlc(tmp_path / "a.csv", rising),
+        "B": ohlc(tmp_path / "b.csv", np.full(n, 100.0)),
+        "A_rescaled": ohlc(tmp_path / "a2.csv", 2.0 * rising),
+        "sig": tmp_path / "sig.csv",
+    }
+
+
+def _doubled_member_dsl(targets: list[str], mode: str = "basket") -> dict:
+    return {
+        "name": "doubled_member",
+        "target_mode": mode,
+        "data": {"targets": targets, "external": {"sig": {}}},
+        "entry": {
+            "type": "threshold",
+            "left": {"type": "external", "name": "sig"},
+            "op": "<",
+            "right": {"type": "constant", "value": 0.5},
+        },
+        "params": {"horizon": 3},
+    }
+
+
+def test_binding_one_file_under_two_basket_members_refuses(tmp_path, capsys):
+    """The doubled-member attack. A basket of a rising A and a flat B is unmet twice over: 20
+    pooled rows are under the row floor, and A carries the whole |return| mass (the one-name
+    ceiling). Declare a third member C and bind it to A's own file: the pooled rows become 30
+    and the mass splits 50 / 0 / 50, so both checks would be met by counting one series twice.
+    The load holds the proof — C and A read the same bytes — so the basket refuses, on the
+    listing path too, and for a byte copy of the file under another name."""
+    files = _doubled_member_fixture(tmp_path)
+    honest = {"A": files["A"], "B": files["B"], "sig": files["sig"]}
+    thesis = _write_thesis(tmp_path / "ab.json", _doubled_member_dsl(["A", "B"]))
+    code, doc = _run(capsys, tmp_path, ["run", str(thesis)], honest)
+    assert code == 0
+    pooled = doc["summary"]["cells"][0]["pooled"]
+    assert pooled["n"] == 20 and pooled["n_nonoverlap"] == 10
+    assert pooled["member_share"]["by_target"] == {"A": 1.0, "B": 0.0}
+    assert {"support", "concentration"} <= set(_unmet_cell(doc))
+    control = (tmp_path / "report.json").read_bytes()
+
+    doubled = _write_thesis(tmp_path / "abc.json", _doubled_member_dsl(["A", "B", "C"]))
+    copy_of_a = tmp_path / "a_copy.csv"
+    copy_of_a.write_bytes(files["A"].read_bytes())
+    for third in (files["A"], copy_of_a):
+        code, doc = _run(capsys, tmp_path, ["run", str(doubled)], {**honest, "C": third})
+        assert code == 2
+        assert doc["error"]["type"] == "data_invalid"
+        (issue,) = doc["data_report"]["errors"]
+        assert issue["code"] == "duplicate_member"
+        assert "'C' and 'A'" in issue["message"] and str(third) in issue["message"]
+        # a refusal writes nothing: the nominated path still holds the control's report
+        assert (tmp_path / "report.json").read_bytes() == control
+
+    # the listing path reads the same cross-sections: the same refusal, no file written
+    pairs = [
+        arg
+        for key, path in {**honest, "C": files["A"]}.items()
+        for arg in ("--data", f"{key}={path}")
+    ]
+    firings = tmp_path / "firings.csv"
+    assert main(["run", str(doubled), *pairs, "--firings-out", str(firings)]) == 2
+    assert "duplicate_member" in capsys.readouterr().out
+    assert not firings.exists()
+
+
+def test_a_series_under_two_names_is_refused_only_where_it_is_counted_twice(tmp_path, capsys):
+    """What the doubled-member refusal does not reach, each by its rule. A conjunction measures
+    its targets side by side and forms no cross-target statistic, so a series under two names
+    moves no read there. And the load compares bytes: a rescaled copy of A is another file, whose
+    returns repeat A's — that two names denote two things is the caller's to vouch for, and the
+    digests panel records each key's sha256."""
+    files = _doubled_member_fixture(tmp_path)
+    bound = {"A": files["A"], "B": files["B"], "C": files["A"], "sig": files["sig"]}
+    conjunction = _write_thesis(
+        tmp_path / "conj.json", _doubled_member_dsl(["A", "B", "C"], "conjunction")
+    )
+    code, doc = _run(capsys, tmp_path, ["run", str(conjunction)], bound)
+    assert code == 0
+    digests = doc["identity"]["data_digests"]
+    assert digests["A"]["sha256"] == digests["C"]["sha256"] != digests["B"]["sha256"]
+
+    basket = _write_thesis(tmp_path / "abc.json", _doubled_member_dsl(["A", "B", "C"]))
+    code, doc = _run(capsys, tmp_path, ["run", str(basket)], {**bound, "C": files["A_rescaled"]})
+    assert code == 0
+    digests = doc["identity"]["data_digests"]
+    assert digests["A"]["sha256"] != digests["C"]["sha256"]
+
+
 # ---- stamp tampering (library seam: event_study → tamper → grade_summary) --------------
 
 

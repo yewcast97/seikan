@@ -232,6 +232,15 @@ Both modes stand on the same ONE-bar-clock rule: multi-target runs refuse unequa
 (exit 2, naming what is missing where) rather than intersecting them — and basket leans on that
 clock doubly, because a bar's cross-section only exists where every member has the same bar timestamps.
 
+A basket's members are distinct series: two members that read the same file bytes and the same
+column refuse at load (exit 2, `duplicate_member`, naming both). A member bound twice would enter
+every cross-section twice, count its rows twice in the pooled block and split its |return| mass
+between two names — a member weight, which no node declares. Bytes are all the load can compare:
+a copy edited by a byte, a rescaled series or the same asset from another vendor is a different
+file, and that two names denote two things stays yours to vouch for (`identity.data_digests`
+records each key's sha256). Conjunction admits a series under two names: it forms no cross-target
+statistic for the repeat to move.
+
 What validation refuses (exit 3, `dsl_invalid`), with the exact messages:
 
 - basket below two targets — "target_mode='basket' requires >= 2 targets (data.targets); got N — a

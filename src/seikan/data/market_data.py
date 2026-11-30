@@ -64,6 +64,10 @@ class MarketData:
     # The benchmark's open on the joined index (the ``benchmark`` data key), matched bar for bar and
     # never filled (``_match_feed``): NaN on a bar the benchmark does not carry.
     benchmark_open: pd.Series | None = None
+    # The column each target's key bound, read as a header, None where it bound none: beside its
+    # file's sha256 (``data_report``) it names the series a target IS, which ``api`` compares to
+    # refuse a basket holding one series twice. None on a hand-built instance.
+    target_columns: dict[str, str | None] | None = None
     # The file that answered the ``benchmark`` key, retained purely so the summary states WHICH
     # series every excess return was measured against (the DSL names series, never files).
     benchmark_path: str | None = None
@@ -746,6 +750,10 @@ def load_market_data(spec: DataSpec, files: DataFiles) -> MarketData:
         externals={k: _frozen(v) for k, v in externals.items()},
         targets=names,
         benchmark_open=_frozen_series(benchmark_open) if benchmark_open is not None else None,
+        target_columns={
+            name: None if (column := files.columns.get(name)) is None else header_key(column)
+            for name in names
+        },
         benchmark_path=files.benchmark,
         externals_age={k: _frozen(v) for k, v in externals_age.items()},
         externals_native=externals_native,

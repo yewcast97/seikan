@@ -4,12 +4,15 @@ than in someone else's code."""
 
 from __future__ import annotations
 
+import dataclasses
+
 import numpy as np
 import pandas as pd
 import pytest
 
 import seikan
 from seikan.api import _sufficiency
+from seikan.data.strict_csv import DataError
 from tests._helpers import bars, lt
 
 
@@ -199,6 +202,49 @@ def test_a_load_refuses_feed_bindings_that_do_not_answer_its_declaration(tmp_pat
     for spec, feeds in ((shared, {"f": f}), (per_target, {"f": {"B": f, "A": f}})):
         md = seikan.load_market_data(spec, seikan.DataFiles(targets=targets, feeds=feeds))
         assert md.targets == ["A", "B"] and "f" in md.externals
+
+
+def test_a_basket_refuses_one_series_under_two_members(tmp_path):
+    # A basket's members are distinct series. Two members that read the same file bytes and the
+    # same column — a bound column read as a header, so `x` and `X` are one — would count one
+    # series twice in every cross-section and in the pooled panel: both entry points refuse it as
+    # a DataError (the CLI's exit 2). Two columns of one file are two series. A hand-built
+    # MarketData carries no report to compare, and is its builder's claim.
+    idx = pd.date_range("2021-01-01", periods=60, freq="1D")
+    wide = pd.DataFrame(
+        {"x": np.linspace(100.0, 130.0, 60), "y": np.linspace(100.0, 90.0, 60)}, index=idx
+    )
+    wide.index.name = "datetime"
+    wide.to_csv(tmp_path / "wide.csv")
+    thesis = seikan.Thesis.model_validate(
+        {
+            "name": "wide",
+            "target_mode": "basket",
+            "data": {"targets": ["P", "Q"]},
+            "entry": lt(1e9),
+            "params": {"horizon": 1},
+        }
+    )
+    paths = {"P": str(tmp_path / "wide.csv"), "Q": str(tmp_path / "wide.csv")}
+
+    def loaded(columns: dict[str, str]) -> seikan.MarketData:
+        return seikan.load_market_data(
+            thesis.data, seikan.resolve_data_files(thesis, paths, columns)
+        )
+
+    for columns in ({"P": "x", "Q": "x"}, {"P": "x", "Q": "X"}):
+        md = loaded(columns)
+        for call in (seikan.run_event_study, seikan.list_firings):
+            with pytest.raises(DataError, match="'Q' and 'P'") as refused:
+                call(thesis, md)
+            report = refused.value.data_report
+            assert [issue["code"] for issue in report["errors"]] == ["duplicate_member"]
+            assert report["ok"] is False and md.data_report["ok"] is True  # the load's is unwritten
+    two = loaded({"P": "x", "Q": "y"})
+    assert seikan.run_event_study(thesis, two).summary["cells"][0]["pooled"]["n"] == 116
+    assert seikan.list_firings(thesis, two).firing_mask.to_numpy().all()
+    hand_built = dataclasses.replace(loaded({"P": "x", "Q": "x"}), data_report=None)
+    assert seikan.run_event_study(thesis, hand_built).summary["cells"][0]["pooled"]["n"] == 116
 
 
 # ---- the sufficiency floor (what ``run_event_study`` refuses or warns of before measuring) ---

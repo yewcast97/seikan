@@ -138,7 +138,9 @@ sight it refuses only where it could not mean anything: a key the thesis never d
 issue code `spec_data_mismatch`: a binding aimed at an OHLCV target, which measures its open-to-open
 prices and has no column to choose, a name no column carries, and a multi-column file with no
 binding, each refusal naming the columns the file holds. The same code refuses a `lag` that moves a
-feed's timestamps past the datetime range its clock represents. COL is lowercased at parse, as the
+feed's timestamps past the datetime range its clock represents. A basket two of whose members read
+the same file bytes and the same column refuses in the same tier (`duplicate_member`,
+`api._ensure_distinct_members`; the guide's "Target modes" states it to a caller). COL is lowercased at parse, as the
 strict reader lowercases every header it admits, so the one spelling that reaches the loader is also
 the one the report stamps. `check-data` and `describe` take no column flag: they profile files, not
 bindings.

@@ -15,6 +15,7 @@ type DataIssueCode = Literal[
     "benchmark_coverage",
     "calendar_gap",
     "duplicate_column",
+    "duplicate_member",
     "duplicate_timestamp",
     "empty_file",
     "external_coverage",
