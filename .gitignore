@@ -1,0 +1,20 @@
+# local agent memo & settings — untracked at any depth, kept on disk
+# (CHANGELOG.md is the coding agent's own memo of what changed and why)
+CHANGELOG.md
+.claude/
+
+# environments & build artifacts
+.venv/
+build/
+dist/
+*.egg-info/
+
+# python / tool caches (numba cache=True also writes into src __pycache__)
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# macOS
+.DS_Store
