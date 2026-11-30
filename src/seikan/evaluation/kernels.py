@@ -78,7 +78,10 @@ from seikan.numeric import MIN_NORMAL, is_normal, log_ratio_array, midrange, pct
 # as E[x²] − E[x]², which cancels catastrophically on large-magnitude series. A two-pass variance is
 # centered about its values' OWN offset (a window's first value, ``_window_variance``; a
 # cross-section's range midpoint, ``cross_centre``), never about the rounded mean of the raw values:
-# that mean's rounding is the size of the level's ulp, and a spread near the ulp is lost to it.
+# that mean's rounding is the size of the level's ulp, and a spread near the ulp is lost to it. A
+# cross-section's squared deviations are summed exactly (``_row_square_sums``): its members come in
+# the order the targets are declared in, the order numpy's pairwise sum follows, and no std or
+# z-score may hang on it. A window's bars have one order, time's.
 #
 # EXACT means: every mean a decision reads — ``rolling_agg``'s, ``cross_agg``'s and ``event_agg``'s
 # ``mean`` — and the runner's ``cross_mean`` benchmark leg (``cross_means``) is its window's or
@@ -702,10 +705,15 @@ def _row_var(
     a: npt.NDArray[np.float64], finite: npt.NDArray[np.bool_], k: npt.NDArray[np.float64]
 ) -> npt.NDArray[np.float64]:
     """``(rows, 1)``: each row's population variance over its ``k`` finite members, two-pass
-    (centered) about the row's offset (:func:`cross_centre`) — ``cross_agg`` std's direct form."""
+    (centered) about the row's offset (:func:`cross_centre`) — ``cross_agg`` std's direct form. The
+    squared deviations are summed exactly and rounded once (:func:`_row_square_sums`), so the
+    variance — and the std and the z-score over it — is one value in any member order: numpy sums
+    a row pairwise, in the order the targets are declared in. NaN where that sum leaves the double
+    range."""
     offset, mean = cross_centre(a, finite)
     dev = np.where(finite, (a - offset) - mean, 0.0)
-    var: npt.NDArray[np.float64] = (dev * dev).sum(axis=1, keepdims=True) / k
+    squares = _row_square_sums(np.ascontiguousarray(dev), np.ascontiguousarray(finite))
+    var: npt.NDArray[np.float64] = squares[:, None] / k
     return var
 
 
@@ -719,7 +727,8 @@ def cross_agg_apply(
     cross-section itself, so every column carries it wherever at least ``min_valid`` targets are
     finite — a column whose own value is NaN still sees the group's aggregate. ``mean`` is the exact
     mean, the ``cross_mean`` benchmark leg's (:func:`cross_means`); ``std`` is the population std
-    (ddof=0, matching ``rolling_agg``); ``frac_positive`` is the fraction of finite values > 0."""
+    (ddof=0, matching ``rolling_agg``; :func:`_row_var`); ``frac_positive`` is the fraction of
+    finite values > 0. Every aggregate is one value in any member order."""
     a = np.asarray(arr, dtype=float)
     out = np.full(a.shape, np.nan)
     if a.ndim != 2 or a.shape[1] < 2:
@@ -1759,6 +1768,35 @@ def _row_exact_sums(
             s = _expansion_value(p, m) / scale
             if np.isfinite(s):
                 out[r] = s
+    return out
+
+
+@njit(cache=True)
+def _row_square_sums(
+    dev: npt.NDArray[np.float64], finite: npt.NDArray[np.bool_]
+) -> npt.NDArray[np.float64]:
+    """``(rows,)``: the correctly rounded sum of each row's ``finite`` members' rounded squares
+    ``fl(dev²)`` — one expansion per row (:func:`_expansion_add`), in any member order. The terms
+    are non-negative, so a running sum leaves the double range only where the sum does and the row
+    needs no frame (:func:`_row_expansion`'s cannot hold a square below its grid beside one past
+    ``2**996``). 0.0 on an empty row; NaN where a square or the sum is not finite."""
+    rows, cols = dev.shape
+    out = np.full(rows, np.nan)
+    p = np.empty(8)
+    for r in range(rows):
+        m = 0
+        over = False
+        for c in range(cols):
+            if finite[r, c]:
+                x = dev[r, c] * dev[r, c]
+                if not np.isfinite(x):
+                    over = True
+                    break
+                p, m, over = _expansion_add(p, m, x)
+                if over:
+                    break
+        if not over:
+            out[r] = _expansion_value(p, m)
     return out
 
 

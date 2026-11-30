@@ -82,6 +82,9 @@ if none of those states it. History lives in commit bodies.
   framed one.
 - **No BLAS-backed sum under a reported statistic** (`np.cov`, `@`, `np.dot`): its order is the
   platform's. Exact integer moments (`numeric.integer_terms`) or `math.fsum`.
+- **Never reduce a cross-section with `.sum(axis=1)`**: numpy sums a row pairwise, in the order
+  the targets are declared in. Sum a row's terms exactly (`kernels._row_exact_sums`; non-negative
+  terms need no frame, `kernels._row_square_sums`).
 - **The CSV number grammar stays unambiguous**: no two repetitions of `strict_csv._NUMBER` may
   match the same characters (a backtracking grammar is quadratic on a long digit run).
 - **numpy's `log1p` and libm's differ by an ulp on some CPUs** (AVX-512 builds): pin each twin in

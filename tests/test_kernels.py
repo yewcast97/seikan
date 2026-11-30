@@ -745,7 +745,8 @@ def test_ordinary_windows_are_bit_identical_to_the_shifted_direct_forms():
     # windows — scales from 1e-60 to 1e60 — the SMA z-score and both stds keep the direct forms'
     # exact bits, every variance taken about the window's own first value (a cross-section's about
     # its range's midpoint, its centre the exactly rounded sum of the differences from it over
-    # their count) and the z-score's numerator the exact deviation, rounded once. The correlation
+    # their count, its squares summed exactly: no member order to follow) and the z-score's
+    # numerator the exact deviation, rounded once. The correlation
     # is exact arithmetic's moments, each rounded once (its own tests): within rounding of the
     # direct form here.
     # About the rounded raw mean instead they agree to rounding here; the offset matters where a
@@ -783,7 +784,7 @@ def test_ordinary_windows_are_bit_identical_to_the_shifted_direct_forms():
         rows = (level + scale * rng.randn(50, 6)).astype(float)
         y = rows - (rows.max(axis=1, keepdims=True) / 2.0 + rows.min(axis=1, keepdims=True) / 2.0)
         dev = y - np.array([[math.fsum(r)] for r in y.tolist()]) / 6.0
-        cross = np.sqrt((dev * dev).sum(axis=1, keepdims=True) / 6.0)
+        cross = np.sqrt(np.array([[math.fsum(r)] for r in (dev * dev).tolist()]) / 6.0)
         np.testing.assert_array_equal(
             kernels.cross_agg_apply(rows, "std", 2), np.repeat(cross, 6, 1)
         )
@@ -1154,25 +1155,91 @@ def test_cross_zscore_reads_its_population_bound_in_every_member_order():
     # 2.0000000000000004 for the exact 2 of [100, 100, 100, 100, 109.3] in every member order
     # (3.0000000000000004 for [1.1] + [0.7] * 9), so `cross_demean(x) / cross_agg(x, "std") > 2`
     # fires where exact arithmetic never does. `cross_demean(x, scale="std")` is clipped to it.
+    # The std sums its squares exactly, so the quotient passes the bound in every order of a row
+    # or in none, and each member reads one z whatever the order.
     # (the last stays an ulp short of √2 in every order: the clip is the bound, not a landing)
     for row, n_past in (
         ([100.0, 100.0, 100.0, 100.0, 109.3], 5),
         ([1.1] + [0.7] * 9, 10),
         ([1e-200, 1e-200, 2e-200, 1e-200], 4),
-        ([100.0, 100.0, 100.0, 100.0, 100.3], 1),
+        ([100.0, 100.0, 100.0, 100.0, 100.3], 5),
         ([2.0**52, 2.0**52 + 1, 2.0**52 + 1], 0),
     ):
         bound = math.sqrt(len(row) - 1)
         past = 0
+        reads = set()
         for perm in sorted(set(itertools.permutations(row))):
             a = np.array([perm])
             z = kernels.cross_zscore_apply(a, 2)[0]
             assert np.abs(z).max() <= bound, perm
             assert np.sign(z).tolist() == np.sign(_exact_cross_z(list(perm))).tolist(), perm
+            reads.add(tuple(sorted(zip(perm, z.tolist(), strict=True))))
             if np.abs(_cross_quotient(a)).max() > bound:
                 past += 1
                 assert np.abs(z).max() == bound, perm
         assert past == n_past, row
+        assert len(reads) == 1, row
+
+
+def test_cross_std_and_zscore_are_one_value_in_every_member_order():
+    # A cross-section is a set: the order the targets are declared in is no input. numpy sums a
+    # row pairwise in that order, and the squared deviations of [100, 100, 100, 100, 101] sum to
+    # one of two doubles by where the 101 stands — a std of 0.4 or 0.4000000000000001, the lone
+    # member's z 2.0 or 1.9999999999999998, so `>= 2` fires in one declaration and not in
+    # another. Summed exactly, every order reads one std and each member one z.
+    row = [100.0, 100.0, 100.0, 100.0, 101.0]
+    for perm in sorted(set(itertools.permutations(row))):
+        a = np.array([perm])
+        z = kernels.cross_zscore_apply(a, 2)[0]
+        assert z[perm.index(101.0)] == 2.0, perm
+        np.testing.assert_array_equal(kernels.cross_agg_apply(a, "std", 2), np.full((1, 5), 0.4))
+    # ...and on rows of every kind: decimals, returns, every binade down to the subnormals and up
+    # to the variance's overflow, ties, holes — plain, and within groups.
+    rng = np.random.default_rng(31)
+    n_varying = 0
+    for kind in ("price", "ret", "binade", "wide", "ties", "tiny", "huge"):
+        for k in (2, 3, 5, 9, 17, 40):
+            shape = (300, k)
+            if kind == "price":
+                a = np.round(100.0 * np.exp(rng.normal(0.0, 0.3, shape)), 2)
+            elif kind == "ret":
+                a = rng.normal(0.0, 0.02, shape)
+            elif kind == "binade":
+                a = rng.normal(0.0, 1.0, shape) * 2.0 ** rng.integers(-300, 300, (300, 1))
+            elif kind == "wide":
+                a = rng.normal(0.0, 1.0, shape) * 2.0 ** rng.integers(-520, 520, shape)
+            elif kind == "ties":
+                a = rng.integers(0, 4, shape).astype(float) * 0.1 + 100.0
+            elif kind == "tiny":
+                a = rng.normal(0.0, 1.0, shape) * 2.0 ** rng.integers(-1074, -900, (300, 1))
+            else:
+                a = rng.normal(0.0, 1.0, shape) * 2.0 ** rng.integers(400, 1023, (300, 1))
+            a = np.where(rng.random(shape) < 0.1, np.nan, a)
+            order = rng.permutation(k)
+            back = np.argsort(order)
+            lab = np.repeat((np.arange(k) % 2).astype(float)[None, :], 300, axis=0)
+            for kernel in (_zscore_kernel(), _agg_kernel("std")):
+                got = kernel(a)
+                np.testing.assert_array_equal(kernel(a[:, order])[:, back], got)
+                np.testing.assert_array_equal(
+                    kernels.cross_grouped_apply(kernel, a[:, order], lab[:, order])[:, back],
+                    kernels.cross_grouped_apply(kernel, a, lab),
+                )
+            n_varying += int(np.isfinite(_zscore_kernel()(a)).any(axis=1).sum())
+    assert n_varying > 10_000
+
+
+def test_cross_std_sums_squares_no_frame_can_refuse():
+    # The squares are non-negative, so their exact sum needs no frame: a row holding a deviation
+    # past 2**498 beside one whose square is subnormal keeps its std and its z-scores, where a
+    # frame scaled for the large square could not hold the small one exactly.
+    row = np.array([[1e150, -1e150, 1e-155]])
+    np.testing.assert_array_equal(
+        kernels.cross_agg_apply(row, "std", 2), np.full((1, 3), 8.16496580927726e149)
+    )
+    z = kernels.cross_zscore_apply(row, 2)[0]
+    assert z[0] == -z[1] == pytest.approx(math.sqrt(1.5), rel=1e-15, abs=0)
+    assert 0.0 < z[2] < 1e-300
 
 
 def test_cross_zscore_is_the_exact_deviation_over_the_std():
@@ -2655,7 +2722,7 @@ def test_cross_grouped_zscore_bound_is_its_groups_own():
     # Under `group` the kernel reduces within each label, so a member's bound is its GROUP's
     # √(k − 1): two equal values beside one other sit on √2 inside a six-member row (bound √5),
     # where the quotient's roundings read −1.4142135623730954.
-    a = np.array([[1.1, 50.0, 50.0, 1.0, 2.0, 4.0]])
+    a = np.array([[12.5, 100.0, 100.0, 1.0, 2.0, 4.0]])
     lab = np.array([[1.0, 1.0, 1.0, 2.0, 2.0, 2.0]])
     dev = kernels.cross_grouped_apply(_demean_kernel(), a, lab)
     std = kernels.cross_grouped_apply(_agg_kernel("std"), a, lab)

@@ -334,7 +334,8 @@ cross-sectional and since-event transform: when a thesis fires, what is undefine
   order the bars or the targets come in.
 - **T6** `cross_demean`, the `cross_mean` excess and the SMA `zscore`'s numerator are exact
   deviations from that mean, rounded once: a member, or a bar, at its mean reads exactly 0.0. A
-  z-score's magnitude carries its variance's rounding, never its sign.
+  z-score's magnitude carries its variance's rounding, never its sign. A cross-sectional `std`
+  and z-score are one value whatever order the targets come in.
 - **T7** `rolling_corr` has its exact covariance's sign (0.0 where that is 0), is exactly ±1 on a
   collinear window, and is exactly invariant under scaling either leg by a power of two.
 - **T8** Every z-score and correlation is clipped to its bound, so none reads past it: T3's for
@@ -364,7 +365,8 @@ cross-sectional and since-event transform: when a thesis fires, what is undefine
   where it holds both — and a `rolling_corr` window holding a nonzero member below `2**-880` of
   its leg's largest has no exact square in its frame, so it is NaN.
 - **T13** Every window whose variance is a normal double reads the direct two-pass form about its
-  own offset — its first value; a cross-section's range midpoint — bit for bit. `ema` differs
+  own offset — its first value; a cross-section's range midpoint, its squared deviations summed
+  exactly — bit for bit. `ema` differs
   from its plain recurrence only on the steps where a rounded update left its exact interval, and
   an EW z-score whose recurrence stays in the normal range reads that recurrence's value to its
   rounding.
@@ -484,8 +486,7 @@ floor sweeps the SAMPLE, not the thesis. Each node counts as one operator level.
   `zscore` where the cross-section's variance falls below the normal range, and NaN on a
   zero-dispersion bar (never fires). Rendered `cross_demean(x,scale=std)`; the same nesting cost
   as plain `cross_demean`. The quotient `binary_op(cross_demean(x), "/", cross_agg(x, "std"))`
-  is legal arithmetic but no bounded z: its roundings can carry it past the bound, in more or
-  fewer bars by the targets' declaration order.
+  is legal arithmetic but no bounded z: its roundings can carry it past the bound.
 - `cross_agg` (input, `agg`: `"mean"|"median"|"std"|"frac_positive"`, min_valid=2) — a
   cross-target AGGREGATE at each bar, broadcast back to every target column — the breadth /
   dispersion primitive ("70% of the group above its 200d SMA" via `frac_positive` of

@@ -392,7 +392,9 @@ the `thresholds` listing of `seikan schema` states field, default, env var and f
     exact arithmetic's, rounded once. A variance is the two-pass form about its own offset — a
     window's first value, a cross-section's or a pool's range midpoint (`numeric.midrange`: the
     pools' `std_ret`, `boot_se` and baseline std) — and skewness/kurtosis are otherwise taken about
-    the pool's offset. `kernels.cross_deviations`; `numeric.integer_terms`.
+    the pool's offset. A cross-section's squared deviations are summed exactly, so no
+    cross-sectional read hangs on the order the targets are declared in.
+    `kernels.cross_deviations`, `kernels._row_square_sums`; `numeric.integer_terms`.
   - **N6 — A bounded read is clipped at the site that knows its bound** (a correlation to `[−1, 1]`,
     an SMA z-score to `±√(w−1)`, a cross-sectional one to `±√(k−1)`): a ratio's rounding must not
     pass a bound a threshold may sit on. `evaluation/kernels.py`.

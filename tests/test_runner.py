@@ -719,8 +719,8 @@ def test_a_cross_sectional_z_score_never_passes_its_population_bound(tmp_path):
     # Five members on rising prices, one of them 9.3% above the other four on each bar and the
     # outlier rotating, so its exact z is the population bound 2 on every bar and `> 2` holds
     # nowhere. Spelled as the quotient cross_demean(close) / cross_agg(close, "std"), the
-    # roundings read 2.0000000000000004 on some bars, and how many moves with the declaration
-    # order — 16 closed observations forward, 18 reversed: the quotient's stated boundary.
+    # roundings read 2.0000000000000004 on some bars — 12 closed observations, in either
+    # declaration order (the std is one value in any): the quotient's stated boundary.
     # cross_demean(close, scale="std") is clipped to the bound and fires in neither.
     names = ["T1", "T2", "T3", "T4", "T5"]
     paths = {
@@ -740,7 +740,7 @@ def test_a_cross_sectional_z_score_never_passes_its_population_bound(tmp_path):
         "right": {"type": "cross_agg", "agg": "std", "input": close},
     }
     z = {"type": "cross_demean", "input": close, "scale": "std"}
-    for left, want in ((z, [0, 0]), (quotient, [16, 18])):
+    for left, want in ((z, [0, 0]), (quotient, [12, 12])):
         closed = []
         for targets in (names, names[::-1]):
             thesis = Thesis.model_validate(
@@ -760,6 +760,49 @@ def test_a_cross_sectional_z_score_never_passes_its_population_bound(tmp_path):
             res = event_study(thesis, load(thesis, paths))
             closed.append(res.summary["cells"][0]["pooled"]["n"])
         assert closed == want
+
+
+def test_a_basket_fires_on_the_same_bars_in_any_declaration_order(tmp_path):
+    # Five members, four at one level and the fifth 1% above it, the outlier rotating: its exact
+    # cross-sectional z is the bound 2 on every bar, and `>= 2` reads the kernel's value of it.
+    # That value is the members', not their order's: redeclaring the basket moves no firing, so
+    # every member closes the same observations (summed in declaration order, the squares of
+    # this row read one of two variances, and a member fired in one declaration and never in
+    # another).
+    names = ["T1", "T2", "T3", "T4", "T5"]
+    paths = {
+        name: str(
+            _bars(
+                tmp_path / f"{name}.csv",
+                [101.0 if t % 5 == j else 100.0 for t in range(102)],
+            )
+        )
+        for j, name in enumerate(names)
+    }
+    closed = []
+    for targets in (names, names[2:] + names[:2], names[::-1]):
+        thesis = Thesis.model_validate(
+            {
+                "name": "cross_z_order",
+                "target_mode": "basket",
+                "data": {"targets": targets},
+                "entry": {
+                    "type": "threshold",
+                    "left": {
+                        "type": "cross_demean",
+                        "input": {"type": "field", "column": "close"},
+                        "scale": "std",
+                    },
+                    "op": ">=",
+                    "right": {"type": "constant", "value": 2.0},
+                },
+                "params": {"horizon": 1},
+            }
+        )
+        cell = event_study(thesis, load(thesis, paths)).summary["cells"][0]
+        closed.append({name: cell["by_target"][name]["n"] for name in names})
+    assert closed[0] == closed[1] == closed[2]
+    assert all(n == 20 for n in closed[0].values())
 
 
 def test_cell_count_equals_the_declared_grid_across_shapes(tmp_path):

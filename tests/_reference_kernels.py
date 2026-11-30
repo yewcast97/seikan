@@ -491,11 +491,16 @@ def _row_offset(vals: list[float]) -> float:
 
 
 def _row_variance(vals: list[float]) -> float:
-    """A cross-section's population variance, two-pass about the row's offset."""
+    """A cross-section's population variance, two-pass about the row's offset, its rounded squares
+    summed exactly (one value in any member order); ``inf`` where that sum leaves the range."""
     c = _row_offset(vals)
     y = [x - c for x in vals]
     mu = _exact_sum(y) / len(y)
-    return sum((v - mu) * (v - mu) for v in y) / len(vals)
+    squares = [(v - mu) * (v - mu) for v in y]
+    try:
+        return math.fsum(squares) / len(vals)
+    except OverflowError:
+        return math.inf
 
 
 def _framed(vals: list[float]) -> tuple[list[Fraction], float] | None:
