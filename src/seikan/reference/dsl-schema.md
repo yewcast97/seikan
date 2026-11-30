@@ -348,7 +348,9 @@ cross-sectional and since-event transform: when a thesis fires, what is undefine
 - **T7** `rolling_corr` has its exact covariance's sign (0.0 where that is 0), is exactly ±1 on a
   collinear window, and is exactly invariant under scaling either leg by a power of two.
 - **T8** Every z-score and correlation is clipped to its bound, so none reads past it: T3's for
-  the EW z-score, and for the others the bound its node's bullet states below.
+  the EW z-score, and for the others the bound its node's bullet states below. The clip is no
+  landing: a z-score whose exact value IS its bound reads the bound or a double just under it
+  (T6), so `>=` AT the bound can miss it — put a cutoff below the bound.
 - **T9** A value or an intermediate past the double range is NaN: a window variance that overflows
   (deviations past ~1.3e154) in a `std` and an SMA `zscore`, a window's mean whose running sum
   leaves the range. That NaN is undefined on a bar after the series has initialized, its warmup
@@ -397,7 +399,7 @@ cross-sectional and since-event transform: when a thesis fires, what is undefine
   — `(x − mean) / std`: `sma` uses two-pass population moments over the last `window` bars,
   about the window's first value (so a spread at the level's ulp keeps its z), clipped to the
   population bound `±√(window − 1)` — two points read at most ±1, and `window − 1` equal values
-  beside one other sit exactly on the bound;
+  beside one other sit on the bound in exact arithmetic (T8);
   `ema` uses the West EW recurrence with the EMA's own two forms. `alpha` is only valid with
   `mean_type: "ema"` and must be `< 1` (`alpha = 1` leaves zero EW variance). Sweeps as
   `zscore_window` / `zscore_alpha`.
@@ -491,8 +493,8 @@ floor sweeps the SAMPLE, not the thesis. Each node counts as one operator level.
   mean reads exactly 0.0; same NaN guard. `"scale": "std"` makes it the cross-sectional ZSCORE:
   that deviation over the cross-section's population std (`cross_agg`'s), clipped to the
   population bound `±√(k − 1)` of the `k` members it reduced over (per group under `group`) —
-  `k − 1` equal values beside one other sit exactly on it — computed lifted like the SMA
-  `zscore` where the cross-section's variance falls below the normal range, and NaN on a
+  `k − 1` equal values beside one other sit on it in exact arithmetic (T8) — computed lifted like
+  the SMA `zscore` where the cross-section's variance falls below the normal range, and NaN on a
   zero-dispersion bar (never fires). Rendered `cross_demean(x,scale=std)`; the same nesting cost
   as plain `cross_demean`. The quotient `binary_op(cross_demean(x), "/", cross_agg(x, "std"))`
   is legal arithmetic but no bounded z: its roundings can carry it past the bound.

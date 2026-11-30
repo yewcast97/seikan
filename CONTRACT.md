@@ -417,7 +417,10 @@ the `thresholds` listing of `seikan schema` states field, default, env var and f
   - **N10 — Row order and platform move no number.** The HAC and the episode panels take one
     canonical tie order and the bootstrap's content-keyed seed digests the same canonical order, so
     tied-bar row order is irrelevant; the regression's moments are exact, beta and `r2` their
-    quotients rounded once — the same double on every platform. `analysis/`.
+    quotients rounded once — the same double on every platform. The shape reads `std_ret`,
+    `skewness` and `kurtosis` reduce a pool in its row order, and a basket's pooled rows follow
+    the declaration: declared in another member order — another thesis, another `dsl_hash` — the
+    pool can read them a last bit apart. No check reads them. `analysis/`.
   - **N11 — No pool read warns.** A pool read decides an operand past the double range by
     finiteness. None of these reads warns: an overflow there is an expected input, never a warning
     (an exception under `python -W error`). `analysis/_pools.py`.
@@ -430,7 +433,8 @@ the `thresholds` listing of `seikan schema` states field, default, env var and f
       are exact arithmetic's wherever the exact mean sits off the held value by more than the
       rounding of its steps; within it they are the rounding's (the transform contract).
     - A z-score's sign and zero are exact, its magnitude carries the rounding of the window's
-      variance; out of the lifted frame's reach a held input's EW decay is floored at the smallest
+      variance — a value on its bound can read a double under it, the clip being no landing; out
+      of the lifted frame's reach a held input's EW decay is floored at the smallest
       subnormal, sign kept (the transform contract).
     - Three or more moves whose exact changes cancel do so only to rounding, and so does a log cycle
       through three or more levels (the guide's "Outcome").
